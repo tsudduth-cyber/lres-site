@@ -1,7 +1,9 @@
 import { promises as fs } from "fs";
 import path from "path";
-import { head, put } from "@vercel/blob";
+import { createHmac } from "crypto";
+import { del, head, put } from "@vercel/blob";
 import seed from "../data/seed.json";
+import type { Row } from "./appfolio";
 
 export type Listing = {
   id: string;
@@ -138,18 +140,26 @@ export async function saveFile(name: string, data: Buffer, contentType: string) 
   return b.url;
 }
 
-export async function saveRentRoll(csv: string) {
+// The blob store is public, so anything private gets a path nobody can guess, derived from the store's own secret.
+const derived = (what: string) =>
+  createHmac("sha256", process.env.BLOB_READ_WRITE_TOKEN || "local").update(what).digest("hex").slice(0, 40);
+export const inboundToken = () => derived("lres-inbound");
+const rentRollPath = () => `appfolio/rr-${derived("rent-roll")}.json`;
+
+// Only the columns the check needs are kept: no actual rents, deposits or balances.
+export async function saveRentRoll(rows: Row[]) {
   const mode = storageMode();
   if (mode === "readonly") throw new Error("Storage isn't connected yet.");
-  const body = JSON.stringify({ csv, at: new Date().toISOString() });
+  const body = JSON.stringify({ rows, at: new Date().toISOString() });
   if (mode === "local") return writeLocal("rent-roll.json", body);
-  await blobWrite("appfolio/latest.json", body, "application/json");
+  await blobWrite(rentRollPath(), body, "application/json");
+  await del("appfolio/latest.json").catch(() => {});
 }
 
-export async function loadRentRoll(): Promise<{ csv: string; at: string } | null> {
+export async function loadRentRoll(): Promise<{ rows: Row[]; at: string } | null> {
   const mode = storageMode();
   if (mode === "blob") {
-    const r = await blobRead("appfolio/latest.json");
+    const r = await blobRead(rentRollPath());
     return r ? await r.json() : null;
   }
   if (mode === "local") {

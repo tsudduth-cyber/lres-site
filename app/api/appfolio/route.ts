@@ -11,8 +11,7 @@ export async function POST(req: Request) {
   if (!viaKey && !isAdmin(req)) return deny();
   const csv = await req.text();
   try {
-    rentRoll(csv);
-    await saveRentRoll(csv);
+    await saveRentRoll(rentRoll(csv));
   } catch (e) {
     return Response.json({ error: (e as Error).message }, { status: 400 });
   }
@@ -24,5 +23,5 @@ export async function GET(req: Request) {
   const rr = await loadRentRoll();
   if (!rr) return Response.json({ none: true });
   const doc = await loadDoc();
-  return Response.json({ at: rr.at, ...review(doc, rentRoll(rr.csv)) });
+  return Response.json({ at: rr.at, ...review(doc, rr.rows) });
 }
